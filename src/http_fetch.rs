@@ -44,13 +44,23 @@ fn self_() -> Result<GlobalProxy, JsValue> {
 #[derive(Clone)]
 pub struct N5HTTPFetch {
     base_path: String,
+    /// Additional fetch options used for all requests of this reader, e.g. an
+    /// `AbortSignal` or a priority hint.
+    request_init: Option<RequestInit>,
 }
 
 impl N5HTTPFetch {
     async fn fetch(&self, path_name: &str) -> Result<Response, Error> {
+        self.fetch_with_method(path_name, "GET").await
+    }
+
+    async fn fetch_with_method(&self, path_name: &str, method: &str) -> Result<Response, Error> {
         let request_options = RequestInit::new();
-        request_options.set_method("GET");
         request_options.set_mode(RequestMode::Cors);
+        if let Some(request_init) = &self.request_init {
+            js_sys::Object::assign(&request_options, request_init);
+        }
+        request_options.set_method(method);
 
         let req = Request::new_with_str_and_init(
             &format!("{}/{}", &self.base_path, path_name),
@@ -99,6 +109,7 @@ impl N5HTTPFetch {
     pub fn open(base_path: &str) -> Promise {
         let reader = N5HTTPFetch {
             base_path: base_path.into(),
+            request_init: None,
         };
 
         future_to_promise(async move {
@@ -110,6 +121,18 @@ impl N5HTTPFetch {
 
             Ok(JsValue::from(reader))
         })
+    }
+
+    /// Get a copy of this reader whose requests use the passed in fetch
+    /// options in addition to the defaults. This allows for instance to
+    /// cancel block requests with an `AbortSignal` (`{signal}`) or to give
+    /// the browser a priority hint (`{priority: 'low'}`). Request futures
+    /// don't reference the reader, so the copy can be freed right after use.
+    pub fn with_request_init(&self, request_init: RequestInit) -> N5HTTPFetch {
+        N5HTTPFetch {
+            base_path: self.base_path.clone(),
+            request_init: Some(request_init),
+        }
     }
 }
 
@@ -231,21 +254,9 @@ impl N5AsyncEtagReader for N5HTTPFetch {
         _data_attrs: &DatasetAttributes,
         grid_position: GridCoord,
     ) -> Result<Option<String>, Error> {
-        let request_options = RequestInit::new();
-        request_options.set_method("HEAD");
-        request_options.set_mode(RequestMode::Cors);
-
         let block_path = self.relative_block_path(path_name, &grid_position);
 
-        let req = Request::new_with_str_and_init(
-            &format!("{}/{}", &self.base_path, block_path),
-            &request_options).map_err(convert_jsvalue_error)?;
-
-        let req_promise = self_().map_err(convert_jsvalue_error)?.fetch_with_request(&req);
-
-        let resp: Response = JsFuture::from(req_promise).await
-            .and_then(|resp_value| resp_value.dyn_into())
-            .map_err(convert_jsvalue_error)?;
+        let resp = self.fetch_with_method(&block_path, "HEAD").await?;
 
         if resp.ok() {
             Ok(resp.headers().get("ETag").unwrap_or(None))
