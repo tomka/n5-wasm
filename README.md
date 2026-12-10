@@ -15,7 +15,6 @@ git clone https://github.com/aschampion/n5-wasm
 cd n5-wasm
 rustup override set nightly
 curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
-wasm-pack build
 ```
 
 The built npm package will be in `pkg/`.

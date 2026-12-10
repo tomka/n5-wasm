@@ -44,8 +44,8 @@ fn self_() -> Result<GlobalProxy, JsValue> {
 #[derive(Clone)]
 pub struct N5HTTPFetch {
     base_path: String,
-    /// Additional fetch options used for all requests of this reader, e.g. an
-    /// `AbortSignal` or a priority hint.
+    /// Additional fetch options used for all requests of this reader, e.g.
+    /// credentials, an `AbortSignal` or a priority hint.
     request_init: Option<RequestInit>,
 }
 
@@ -106,10 +106,14 @@ impl N5HTTPFetch {
 
 #[wasm_bindgen]
 impl N5HTTPFetch {
-    pub fn open(base_path: &str) -> Promise {
+    /// Open the N5 container at the passed in URL. The optional fetch
+    /// options are used for all requests of this reader, including the
+    /// version check. For instance `{credentials: 'include'}` sends cookies
+    /// and HTTP authentication to servers that need them.
+    pub fn open(base_path: &str, request_init: Option<RequestInit>) -> Promise {
         let reader = N5HTTPFetch {
             base_path: base_path.into(),
-            request_init: None,
+            request_init,
         };
 
         future_to_promise(async move {
@@ -124,14 +128,20 @@ impl N5HTTPFetch {
     }
 
     /// Get a copy of this reader whose requests use the passed in fetch
-    /// options in addition to the defaults. This allows for instance to
-    /// cancel block requests with an `AbortSignal` (`{signal}`) or to give
+    /// options in addition to the reader's options. This allows for instance
+    /// to cancel block requests with an `AbortSignal` (`{signal}`) or to give
     /// the browser a priority hint (`{priority: 'low'}`). Request futures
     /// don't reference the reader, so the copy can be freed right after use.
     pub fn with_request_init(&self, request_init: RequestInit) -> N5HTTPFetch {
+        let merged = js_sys::Object::new();
+        if let Some(defaults) = &self.request_init {
+            js_sys::Object::assign(&merged, defaults);
+        }
+        js_sys::Object::assign(&merged, &request_init);
+
         N5HTTPFetch {
             base_path: self.base_path.clone(),
-            request_init: Some(request_init),
+            request_init: Some(merged.unchecked_into()),
         }
     }
 }
