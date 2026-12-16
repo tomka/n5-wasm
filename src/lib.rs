@@ -343,6 +343,33 @@ macro_rules! data_block_monomorphizer {
 
         #[wasm_bindgen]
         impl $d_name {
+            /// Create a block from data in N5 order (first dimension varies
+            /// fastest), e.g. to encode it with `encode()`.
+            #[wasm_bindgen(constructor)]
+            pub fn new(size: Vec<u32>, grid_position: Vec<u64>, data: Vec<$d_type>) -> Result<$d_name, JsValue> {
+                let num_el: usize = size.iter().map(|&s| s as usize).product();
+                if num_el != data.len() {
+                    return Err(js_sys::Error::new(&format!(
+                        "Block size {:?} needs {} elements, but got {}",
+                        size, num_el, data.len())).into());
+                }
+                Ok($d_name(VecDataBlock::new(size.into(), grid_position.into(), data), None))
+            }
+
+            /// Serialize this block in the N5 block format (header and
+            /// compressed data), using the compression of the dataset.
+            pub fn encode(&self, data_attrs: &wrapped::DatasetAttributes) -> Result<Vec<u8>, JsValue> {
+                if self.0.get_size().len() != data_attrs.0.get_ndim() {
+                    return Err(js_sys::Error::new(
+                        "Block and dataset dimensionality differ").into());
+                }
+                let mut buffer: Vec<u8> = Vec::new();
+                <n5::DefaultBlock as n5::DefaultBlockWriter<$d_type, _, _>>::write_block(
+                        &mut buffer, &data_attrs.0, &self.0)
+                    .map_err(|error| JsValue::from(js_sys::Error::new(&error.to_string())))?;
+                Ok(buffer)
+            }
+
             pub fn get_size(&self) -> Vec<u32> {
                 self.0.get_size().to_owned()
             }
